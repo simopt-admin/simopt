@@ -1927,7 +1927,7 @@ class CASTRODF(Solver):
         self.dogleg: bool = self.factors["dogleg"]
         self.easy_solve_normal: bool = self.factors["easy_solve_normal"]
         self.easy_solve_tangent: bool = self.factors["easy_solve_tangent"]
-        self.kappa_scale: float = 1.0 #hardcoded for release
+        self.kappa_scale: float = 100.0 #hardcoded for release
         if self.factors["delta_0"] is not None:
             self.delta_k : float = self.factors["delta_0"]
         if self.factors["delta_max"] is not None:

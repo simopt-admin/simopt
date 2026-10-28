@@ -133,7 +133,7 @@ class COBYLA(Solver):
                        method = "COBYQA", 
                        constraints = c, 
                        bounds = bounds,
-                       options={"maxfev": maxfev,"feasibility_tol": feas_tol},
+                       options={"maxfev": maxfev,"feasibility_tol": feas_tol, 'radius_final': 0.0 }, #run until maxfev hit, ignore stopping
                        callback= self.callback)
         # new_x = res.x
         # print(new_x)

@@ -209,7 +209,7 @@ def make_san_problem_factors(
     arcs,
     num_nodes,
     arc_costs,
-    budget=3000,
+    budget=1000,
     x0_value=8.0,
     cost_multiplier=1.25,
 ):
@@ -306,7 +306,7 @@ solver_abbr_names = [
 solver_factors = [
     {
         "feas_tol": 1e-5,
-        "easy_solve": True,
+        "easy_solve_tangent": True,
         "use_gradients": False,
         "sampling_method": "adaptive",
         "ps_sufficient_reduction": 0,
@@ -339,11 +339,11 @@ solver_factors = [
 # ============================================================
 
 problem_abbr_names = [
-    "SAN-3",
-    "SAN-3",
-    "SAN-3",
-    "SAN-3",
-    "SAN-3",
+    "SAN-4",
+    "SAN-4",
+    "SAN-4",
+    "SAN-4",
+    "SAN-4",
 ]
 
 problem_renames = [
@@ -435,6 +435,8 @@ _print_path(
         feas_tol_upper = .01,
         feas_tol_lower = 1e-5,
         save_as_pickle = True,
+        log_scale = True,
+        floor_feas = True
     )
 )
 
@@ -452,9 +454,9 @@ _print_path(
         experiments=mymetaexperiment.experiments,  
         score_type = "norm", 
         feas_tol = 1e-5,
-        log_scale = True,
+        log_scale = False,
         floor_feas=False,
-        plot_zero = False,
+        plot_zero = True,
         save_as_pickle=True,
     )
 )

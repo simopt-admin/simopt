@@ -71,9 +71,9 @@ sys.path.append(str(Path.cwd().parent))
 
 #COBYQA testing w/ SAN
 solver_abbr_names = ["CASTRODF", "COBYQA"]
-problem_abbr_names = ["SAN-3"]
+problem_abbr_names = ["SAN-4"]
 solver_factors = [{"feas_tol": 1e-5, 
-                   "easy_solve_tangent": True, 
+                   "easy_solve_tangent": False, 
                    "use_gradients":False, 
                    "sampling_method": "adaptive",
                    "ps_sufficient_reduction": 100,
@@ -99,7 +99,7 @@ solver_factors = [{"feas_tol": 1e-5,
 
 
 # # SAN factors
-problem_factors = [{"budget":5000, "total_cost": 5}]
+problem_factors = [{"budget":5000, "total_cost": 10}]
 # Quad factors
 #problem_factors = [{"budget":1000, "noise_std": 0}]
 # small SAN problem factors
@@ -236,7 +236,7 @@ def _print_path(plot_path: list[Path]) -> None:
 
 _print_path(
     plot_det_feasibility(
-        experiments=mymetaexperiment.experiments,  sym_log = False,score_type = "norm", feas_tol_lower = 1e-5, save_as_pickle=True, log_scale=True,
+        experiments=mymetaexperiment.experiments,  score_type = "norm", feas_tol_lower = 1e-5, save_as_pickle=True, log_scale=True,
     )
 )
 
@@ -251,12 +251,12 @@ def _print_path(plot_path: list[Path]) -> None:
 _print_path(
     plot_det_feasibility(
         experiments=mymetaexperiment.experiments, 
-        log_scale = True, 
+        # log_scale = True, 
         score_type = "objective", 
-        obj_const = 1e8, 
-        feas_tol_upper = 1000,
-        feas_tol_lower = 1e-4,
-        save_as_pickle = True,
+        # obj_const = 1e8, 
+        # feas_tol_upper = 1000,
+        # feas_tol_lower = 1e-4,
+        # save_as_pickle = True,
     )
 )
 
@@ -270,13 +270,13 @@ def _print_path(plot_path: list[Path]) -> None:
 
 _print_path(
     plot_det_terminal_feasibility(
-        experiments=mymetaexperiment.experiments, all_in_one = True, plot_conf_ints = True, score_type = "norm", 
-        feas_tol_lower = 1e-2,
-        log_scale = True,
-        sym_log= False,
-        floor_feas=True,
-        plot_zero = False,
-        save_as_pickle=True
+        experiments=mymetaexperiment.experiments, score_type = "objective", 
+        # feas_tol_lower = 1e-2,
+        # log_scale = True,
+        # sym_log= False,
+        # floor_feas=True,
+        # plot_zero = False,
+        # save_as_pickle=True
     )
 )
 

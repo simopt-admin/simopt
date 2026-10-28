@@ -299,20 +299,20 @@ case_5 = make_san_problem_factors(
 # ============================================================
 
 solver_abbr_names = [
-    "CASTRODF",
+    "SQPASTRODF",
     "COBYQA",
 ]
 
 solver_factors = [
     {
         "feas_tol": 1e-5,
-        "easy_solve": True,
         "use_gradients": False,
         "sampling_method": "adaptive",
         "ps_sufficient_reduction": 0,
-        "easy_solve_normal": True,
         "mu": 0.1,
         "nu": .001,
+        #"easy_solve_tangent": True,
+        #"easy_solve_normal":True,
         "tau_1":2.0,
         "tau_2": 1.0,
         "sigma_min":10,
@@ -322,10 +322,10 @@ solver_factors = [
         "gamma_1": 3,
         "sigma_min": 10,
         "reuse_interpolation_set": True,
-        "recenter_mode": "shift",
-        "theta_decrease": 0.9999,
         "dist_threshold": 20,
         "delta_0": 1,
+        "dogleg": True,
+        "kappa_scale": 100,
     },
     {
         "sample_size": 5,
@@ -459,4 +459,29 @@ _print_path(
 
 print("Plotting complete!")
 
+
 # %%
+# plot terminal objective for each problem 
+def _print_path(plot_path: list[Path]) -> None:
+    print(f"Plot saved to {plot_path!s}")
+
+
+n_problems = len(mymetaexperiment.experiments[0])
+
+for problem_idx in range(n_problems):
+    experiments = [
+        solver_experiments[problem_idx]
+        for solver_experiments in mymetaexperiment.experiments
+    ]
+
+    _print_path(
+        plot_terminal_progress(
+            experiments=experiments,
+            plot_type=PlotType.VIOLIN,
+            normalize=False,
+            all_in_one=True,
+            save_as_pickle=True,
+        )
+    )
+
+print("Plotting complete!")
