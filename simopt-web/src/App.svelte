@@ -16,13 +16,13 @@
     SummaryKind,
   } from './types';
 
-  let currentPage: Page = "Simulator";
+  let currentPage: Page = "Simulation Optimization";
   const navigate = (p: Page) => (currentPage = p);
 
   function addDesignToExperiment(kind: "solver" | "problem", entries: SummaryEntry[]): void {
     if (kind === "solver") summarySolvers = [...summarySolvers, ...entries];
     else summaryProblems = [...summaryProblems, ...entries];
-    navigate("Simulator");
+    navigate("Simulation Optimization");
   }
 
   let allSolvers: string[] = [];
@@ -525,17 +525,17 @@
 {/snippet}
 
 <nav>
-  <a class="brand" href="#simulator" on:click|preventDefault={() => navigate("Simulator")}>
+  <a class="brand" href="#simulation-optimization" on:click|preventDefault={() => navigate("Simulation Optimization")}>
     <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4 L8 13 L12 9 L16 17 L21 19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="19" r="2.2" fill="currentColor"/></svg>
     <span class="title">SimOpt</span>
   </a>
   <ul>
     <li>
       <a
-        href="#simulator"
-        class:active={currentPage === "Simulator"}
-        on:click|preventDefault={() => navigate("Simulator")}
-      >Simulator</a>
+        href="#simulation-optimization"
+        class:active={currentPage === "Simulation Optimization"}
+        on:click|preventDefault={() => navigate("Simulation Optimization")}
+      >Simulation Optimization</a>
     </li>
     <li>
       <a
@@ -562,7 +562,7 @@
 </nav>
 
 <main>
-  {#if currentPage === "Simulator"}
+  {#if currentPage === "Simulation Optimization"}
     <div class="layout">
       <!-- ===== Left: tabbed editor ===== -->
       <section class="editor card">

@@ -1,4 +1,4 @@
-export type Page = "Simulator" | "Data Farming" | "User Guide" | "About Us";
+export type Page = "Simulation Optimization" | "Data Farming" | "User Guide" | "About Us";
 export type SummaryKind = "solver" | "problem" | "plot";
 export type EditMode = { kind: SummaryKind; index: number };
 

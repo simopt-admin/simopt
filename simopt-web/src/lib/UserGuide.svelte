@@ -63,7 +63,7 @@
     <p>
       Choose a solver, problem, or model, tick the factors to vary, and give each one a range. SimOpt builds a nearly
       orthogonal Latin hypercube over those ranges; add stacks for more design points. For solvers and problems, Add to
-      experiment sends every design point to the Simulator as its own entry. For models, run the design directly and
+      experiment sends every design point to Simulation Optimization as its own entry. For models, run the design directly and
       download the raw results as CSV.
     </p>
     <p>Save a design to reuse it later. Saved designs can be loaded back into the editor, exported as CSV, or deleted.</p>

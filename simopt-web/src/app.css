@@ -140,7 +140,7 @@ button:focus-visible {
   }
 }
 
-/* === Shared page surfaces (Simulator, Data Farming, User Guide, About) === */
+/* === Shared page surfaces (Simulation Optimization, Data Farming, User Guide, About) === */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
