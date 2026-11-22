@@ -3,14 +3,16 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-where = ["."]
-include = ["simopt*"]
+where = [".", "simopt-dsl/src", "simopt-solvers/src"]
+include = ["simopt", "simopt.*", "simopt_dsl", "simopt_dsl.*", "simopt_solvers", "simopt_solvers.*"]
 # Ignore the build directory so we don't circularly include built distributions.
 exclude = ["build*"]
 
 [tool.setuptools.package-data]
 "simopt.data_farming" = ["*.npz"]
 "simopt.web" = ["dist/*", "dist/**/*"]
+"simopt_dsl" = ["py.typed"]
+"simopt_solvers" = ["py.typed"]
 
 [tool.uv.sources]
 simopt-extensions = { git = "https://github.com/cenwangumass/simopt-extensions", rev = "b40a9c8" }
@@ -44,6 +46,7 @@ classifiers = [
 dependencies = [
     "boltons>=25.0.0",
     "colorama>=0.4.6",
+    "cvxpy>=1.7.3",
     "fastapi[standard]>=0.128.8",
     "joblib>=1.5.2",
     "matplotlib>=3.10.7",
@@ -52,13 +55,13 @@ dependencies = [
     "pandas>=2.3.3",
     "pandera[pandas]>=0.27.0",
     "pillow>=12.0.0",
+    "pydoe>=0.9.7",
     "pydantic>=2.12.3",
     "scipy>=1.16.3",
     "seaborn>=0.13.2",
     "simpy>=4.1.2",
-    "simopt-dsl>=0.1.0",
-    "simopt-solvers[all]>=0.1.0",
     "structlog>=25.5.0",
+    "sympy>=1.14.0",
 ]
 
 [project.optional-dependencies]
