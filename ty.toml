@@ -19,6 +19,11 @@ exclude = [
     "tests/test_experiments.py",
 ]
 
+[environment]
+# simopt_dsl and simopt_solvers are bundled into the simoptlib editable install,
+# which setuptools exposes via an import-hook finder that ty can't follow.
+extra-paths = ["simopt-dsl/src", "simopt-solvers/src"]
+
 # See https://docs.astral.sh/ty/reference/rules/ for Rules documentation.
 # Rule options are ["error", "warn", "ignore"]
 [rules]
