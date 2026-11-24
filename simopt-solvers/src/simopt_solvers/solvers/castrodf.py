@@ -744,22 +744,6 @@ class CASTRODF(Solver):
                     # TODO: figure out if we need to raise an error instead
                     logging.warning("kappa is not set. Using default value of 0.")
                     k = 0
-                print(
-                    "pilot =",
-                    pilot_run,
-                    "sig2 =",
-                    sig2,
-                    "kappa =",
-                    k,
-                    "delta =",
-                    delta_k,
-                    "rhs =",
-                    solution.objectives_mean,
-                )
-
-                stopping = self.get_stopping_time(pilot_run, sig2, delta_k, k)
-
-                print("stopping =", stopping)
                 # Compute stopping time
                 stopping = self.get_stopping_time(pilot_run, sig2, delta_k, k)
 
@@ -772,7 +756,6 @@ class CASTRODF(Solver):
                 # Perform additional simulation
                 self.ctx.evaluate(solution, 1)
                 sample_size += 1
-            print("sample size", sample_size)
 
     def construct_model(
         self,
@@ -1045,7 +1028,6 @@ class CASTRODF(Solver):
                 for i in range(num_design_points)
             ]
         )
-        # print("m_var_cond",np.linalg.cond(m_var))
         try:
             matrix_inverse_scaled = inv(m_var)
         except LinAlgError:
@@ -1393,7 +1375,6 @@ class CASTRODF(Solver):
             delta_hat = a_tangent * self.delta_k
             s_tangent_rescale = self._cauchy_point_tangent(s_normal, delta_hat)
         else:
-            # print(">>> ENTERED SLSQP/trust-constr BRANCH — check was False <<<")
             # Determine tangent step
             def tangent_subproblem(s_tangent: np.ndarray) -> float:
                 res = (self.grad_term + self.W @ s_normal).T @ s_tangent + 0.5 * (
@@ -1780,7 +1761,6 @@ class CASTRODF(Solver):
         # set new candidate solution
         candidate_x = np.asarray(self.incumbent_x, dtype=float) + s_x
 
-        # logging.debug("problem.lower_bounds() "+str(problem.lower_bounds()))
         # handle the box constraints
         candidate_x = tuple(
             clamp_with_epsilon(
@@ -1946,7 +1926,6 @@ class CASTRODF(Solver):
                     new_incumbent_solution=candidate_solution,
                     victim_idx=victim_idx,
                 )
-                print("new x", self.incumbent_solution.x)
 
         elif not successful:
             self.delta_k = min(self.gamma_2 * self.delta_k, self.delta_max)
@@ -1958,11 +1937,9 @@ class CASTRODF(Solver):
         # have theta decrease with delta
         if self.delta_k < self.theta:
             self.theta = self.delta_k
-        # print("successful:", successful)
 
         # TODO: unified TR management
         # delta_k = min(kappa * norm(grad), self.delta_max)
-        # logging.debug("norm of grad "+str(norm(grad)))
 
     def _initialize_solving(self) -> None:
         """Setup the solver for the first iteration."""
@@ -2022,11 +1999,9 @@ class CASTRODF(Solver):
             # TODO: update this so that it could be used for problems with decision
             # variables at varying scales!
             self.delta_max = max(delta_max_candidates)
-            # logging.debug("delta_max  " + str(self.delta_max))
 
             # Initialize trust-region radius
             self.delta_k = 10 ** (ceil(log(self.delta_max * 2, 10) - 1) / self.problem.dim)
-        # logging.debug("initial delta " + str(self.delta_k))
 
         self.incumbent_x = tuple(self.problem.initial_vector())
 
