@@ -430,9 +430,24 @@ def _check_rerun_logic(payload: dict) -> bool:
         return True
 
     import json
+    import pickle
 
     with config_path.open() as f:
         saved = json.load(f)
+
+    # Older runs only executed the solvers/problems their plots selected, so
+    # their results can't serve plots that select others. Force a rerun.
+    maps_path = RESULTS_DIR / last_run_id / "index_maps.pkl"
+    if not maps_path.exists():
+        print("check_rerun: missing index_maps.pkl, needs rerun")
+        return True
+    with maps_path.open("rb") as f:
+        maps = pickle.load(f)
+    if len(maps["solver_idx_map"]) < len(saved["solvers"]) or len(maps["problem_idx_map"]) < len(
+        saved["problems"]
+    ):
+        print("check_rerun: saved results cover only a subset of solvers/problems, needs rerun")
+        return True
 
     new_problems = [
         {
@@ -831,32 +846,11 @@ def run_experiment_async(run_id: str, payload: dict):
                     f"Problem '{prob_cfg['name']}' not found in problem directory. Available problems: {list(problem_directory.keys())[:10]}"
                 )
 
-        needed_solver_indices = set()
-        needed_problem_indices = set()
-
-        for plot_cfg in plots_config:
-            plot_solvers = plot_cfg.get("solvers")
-            plot_problems = plot_cfg.get("problems")
-
-            if plot_solvers:
-                plot_solver_abbrs = [SOLVER_FULL_TO_ABBR.get(s, s) for s in plot_solvers]
-                for i, s in enumerate(solvers_config):
-                    if s["name"] in plot_solver_abbrs:
-                        needed_solver_indices.add(i)
-            else:
-                needed_solver_indices.update(range(len(solvers_config)))
-
-            if plot_problems:
-                plot_problem_abbrs = [PROBLEM_FULL_TO_ABBR.get(p, p) for p in plot_problems]
-                for i, p in enumerate(problems_config):
-                    if p["name"] in plot_problem_abbrs:
-                        needed_problem_indices.add(i)
-            else:
-                needed_problem_indices.update(range(len(problems_config)))
-
-        # Convert to sorted lists
-        needed_solver_indices = sorted(needed_solver_indices)
-        needed_problem_indices = sorted(needed_problem_indices)
+        # Run every configured solver/problem, regardless of which ones the
+        # plots select. Later plot-only requests reuse these results and may
+        # select any configured solver/problem, so all of them must exist.
+        needed_solver_indices = list(range(len(solvers_config)))
+        needed_problem_indices = list(range(len(problems_config)))
 
         solver_idx_map = {
             orig_idx: new_idx for new_idx, orig_idx in enumerate(needed_solver_indices)

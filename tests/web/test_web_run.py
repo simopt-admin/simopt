@@ -95,3 +95,29 @@ def test_plots_only_rerun_rejects_legacy_results(results_dir):
     server.run_plots_only("run", payload([MEAN_PLOT]))
     assert "re-run the experiment" in (folder / "index.html").read_text()
     assert server._check_rerun_logic({"last_run_id": "run"})
+
+
+def test_plots_only_rerun_can_select_solver_not_in_first_plots(results_dir):
+    folder = results_dir / "run"
+    folder.mkdir()
+    base = payload([])
+    base["solvers"][1] = {"name": "SPSA", "fixed_factors": {}}
+    server.run_experiment_async("run", {**base, "plots": [{**MEAN_PLOT, "solvers": ["RNDSRCH"]}]})
+    with (folder / "index_maps.pkl").open("rb") as f:
+        assert pickle.load(f)["needed_solver_indices"] == [0, 1]
+    server.run_plots_only("run", {**base, "plots": [{**MEAN_PLOT, "solvers": ["SPSA"]}]})
+    assert "Complete!" in (folder / "index.html").read_text()
+
+
+def test_check_rerun_forces_rerun_for_partial_legacy_results(results_dir):
+    folder = results_dir / "run"
+    folder.mkdir()
+    server.run_experiment_async("run", payload([MEAN_PLOT]))
+    run_payload = {**payload([MEAN_PLOT]), "last_run_id": "run"}
+    assert not server._check_rerun_logic(run_payload)
+    with (folder / "index_maps.pkl").open("rb") as f:
+        maps = pickle.load(f)
+    maps["solver_idx_map"] = {0: 0}
+    with (folder / "index_maps.pkl").open("wb") as f:
+        pickle.dump(maps, f)
+    assert server._check_rerun_logic(run_payload)
