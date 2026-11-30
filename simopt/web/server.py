@@ -432,7 +432,7 @@ def _check_rerun_logic(payload: dict) -> bool:
     import json
     import pickle
 
-    with config_path.open() as f:
+    with config_path.open(encoding="utf-8") as f:
         saved = json.load(f)
 
     # Older runs only executed the solvers/problems their plots selected, so
@@ -761,7 +761,7 @@ def setup_print_capture(log_file):
                         "level": "INFO",
                         "msg": line,
                     }
-                    with write_lock, log_file.open("a") as f:
+                    with write_lock, log_file.open("a", encoding="utf-8") as f:
                         f.write(_json.dumps(entry) + "\n")
 
         def flush(self):
@@ -954,7 +954,7 @@ def run_experiment_async(run_id: str, payload: dict):
             ],
             "experiment_params": exp_params,
         }
-        with (folder / "experiment_config.json").open("w") as f:
+        with (folder / "experiment_config.json").open("w", encoding="utf-8") as f:
             _json.dump(config_to_save, f)
 
         # Create final results page with plots
@@ -1444,7 +1444,7 @@ def update_status(
 </body>
 </html>"""
 
-    with (folder / "index.html").open("w") as f:
+    with (folder / "index.html").open("w", encoding="utf-8") as f:
         f.write(html_content)
 
 
@@ -1604,7 +1604,7 @@ def _df_load_design(name: str) -> dict:
     path = _df_design_path(name)
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"Design '{name}' not found.")
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 @app.get("/models")
@@ -1705,7 +1705,7 @@ def df_run_model(req: RunModelRequest):
     response_names = list(design_pts[0].responses.keys())
     columns = ["DesignPt#", *factor_names, "MacroRep#", *response_names]
     rows = []
-    with csv_path.open(mode="w", newline="") as f:
+    with csv_path.open(mode="w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f, delimiter="\t", quotechar='"', quoting=csv.QUOTE_MINIMAL)
         writer.writerow(columns)
         for index, design_pt in enumerate(design_pts):
@@ -1735,7 +1735,7 @@ def list_df_designs():
     """List saved designs, newest first."""
     designs = []
     for path in DESIGNS_DIR.glob("*.json") if DESIGNS_DIR.is_dir() else []:
-        saved = json.loads(path.read_text())
+        saved = json.loads(path.read_text(encoding="utf-8"))
         spec = saved["spec"]
         designs.append(
             {
@@ -1793,7 +1793,7 @@ def save_df_design(name: str, spec: DesignSpec, overwrite: bool = False):
         "created_at": datetime.now().isoformat(),
     }
     DESIGNS_DIR.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(saved))
+    path.write_text(json.dumps(saved), encoding="utf-8")
     return saved
 
 

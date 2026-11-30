@@ -157,6 +157,6 @@ class DesignType(ABC):
         if output_file.exists():
             output_file.unlink()
 
-        with output_file.open("w") as f:
+        with output_file.open("w", encoding="utf-8") as f:
             for row in design:
                 f.write("\t".join(map(str, row)) + "\n")

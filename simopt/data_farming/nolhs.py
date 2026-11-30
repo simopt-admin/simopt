@@ -135,7 +135,7 @@ class NOLHS(DesignType):
         """
         # Read the design config from the specified file.
         design_config = []
-        with file_path.open("r") as f:
+        with file_path.open("r", encoding="utf-8") as f:
             for line in f:
                 line_data = re.split(r"\s*[,;:]\s*|\s+", line.strip())
                 # Skip empty lines

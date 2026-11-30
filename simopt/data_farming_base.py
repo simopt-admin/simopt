@@ -384,7 +384,7 @@ class DataFarmingExperiment:
                 raise FileExistsError(error_msg)
 
         # Write results to csv file.
-        with csv_file_name.open(mode="x", newline="") as output_file:
+        with csv_file_name.open(mode="x", newline="", encoding="utf-8") as output_file:
             csv_writer = csv.writer(
                 output_file,
                 delimiter="\t",
