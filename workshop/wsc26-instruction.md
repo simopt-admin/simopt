@@ -52,6 +52,8 @@ cd ~/simopt-workshop
 
 Your results will be saved in the **simopt-workshop** folder inside your home folder.
 
+You’ll use a notebook on workshop day. Open the [workshop notebook on GitHub](https://github.com/simopt-admin/simopt/blob/master/workshop/wsc26-notebook.ipynb) in your browser and click the **Download raw file** button. Move the downloaded **wsc26-notebook.ipynb** into the **simopt-workshop** folder.
+
 In the same PowerShell or Terminal window, run the command below. It downloads SimOpt and starts SimOpt Web. The first launch may take a few minutes while uv downloads the software.
 
 ```text
