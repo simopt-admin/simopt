@@ -57,7 +57,7 @@ You’ll use a notebook on workshop day. Open the [workshop notebook on GitHub](
 In the same PowerShell or Terminal window, run the command below. It downloads SimOpt and starts SimOpt Web. The first launch may take a few minutes while uv downloads the software.
 
 ```text
-uv tool run --python 3.13 --with simoptlib==1.3.0 --from simoptlib simopt web --no-reload
+uv tool run --python 3.13 --refresh-package simoptlib --from "simoptlib==1.3.0.*" simopt web --no-reload
 ```
 
 When you see **Application startup complete**, leave that window open. Open your browser and visit [SimOpt Web on your computer](http://127.0.0.1:8000). If the browser says it can’t connect, check that the terminal is still open and shows the startup message, then refresh the page.
