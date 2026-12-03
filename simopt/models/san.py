@@ -20,6 +20,40 @@ NUM_ARCS: Final[int] = 13
 CONST_NODES: Final[list[int]] = [6, 8]
 
 
+def _sample_cost_feasible(
+    rng: MRG32k3a,
+    arc_costs: tuple[float, ...],
+    total_cost: float,
+    *,
+    equality: bool,
+    lower_bound: float = 1e-2,
+    max_attempts: int = 1000,
+) -> tuple[float, ...]:
+    """Sample arc means that satisfy the cost constraint sum(c_i / x_i) <= / == total_cost.
+
+    Draws each x_i from a lognormal (2.5%/97.5% quantiles 0.1 and 10) to pick a
+    direction, then scales the whole vector so the cost hits a target. Scaling
+    x by s divides the cost by s, so the target is met exactly. For equality the
+    target is total_cost; for the inequality it is total_cost * u, u ~ U(0.5, 1),
+    which keeps points near the boundary (where the optimum lies) without
+    letting a tiny u blow the arc means up.
+
+    Raises:
+        ValueError: If no draw clears ``lower_bound`` after scaling, which needs
+            some c_i / total_cost to be below ``lower_bound``.
+    """
+    costs = np.asarray(arc_costs, dtype=float)
+    for _ in range(max_attempts):
+        x = np.array([rng.lognormalvariate(lq=0.1, uq=10) for _ in costs])
+        target = total_cost if equality else total_cost * rng.uniform(0.5, 1.0)
+        x *= float(np.sum(costs / x)) / target
+        if np.all(x >= lower_bound):
+            return tuple(float(v) for v in x)
+    raise ValueError(
+        f"no cost-feasible arc means >= {lower_bound} found in {max_attempts} attempts"
+    )
+
+
 class SANLongestPathConfig(BaseModel):
     """Configuration model for SAN Longest Path Problem.
 
@@ -465,7 +499,10 @@ class SANLongestPathCostConst(Problem):
         return hess.reshape(1, self.dim, self.dim)
 
     def get_random_solution(self, rand_sol_rng: MRG32k3a) -> tuple:
-        return tuple([rand_sol_rng.lognormalvariate(lq=0.1, uq=10) for _ in range(self.dim)])
+        # Points on the surface sum(c_i / x_i) == total_cost.
+        return _sample_cost_feasible(
+            rand_sol_rng, self.factors["arc_costs"], self.factors["total_cost"], equality=True
+        )
 
 
 class SANLongestPathCostConstIneq(Problem):
@@ -531,4 +568,7 @@ class SANLongestPathCostConstIneq(Problem):
         return hess.reshape(1, self.dim, self.dim)
 
     def get_random_solution(self, rand_sol_rng: MRG32k3a) -> tuple:
-        return tuple([rand_sol_rng.lognormalvariate(lq=0.1, uq=10) for _ in range(self.dim)])
+        # Points in the region sum(c_i / x_i) <= total_cost.
+        return _sample_cost_feasible(
+            rand_sol_rng, self.factors["arc_costs"], self.factors["total_cost"], equality=False
+        )
