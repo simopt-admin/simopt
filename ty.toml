@@ -30,3 +30,11 @@ extra-paths = ["simopt-dsl/src", "simopt-solvers/src"]
 division-by-zero = "warn"              # Default is "ignore"
 possibly-unresolved-reference = "warn" # Default is "ignore"
 unused-ignore-comment = "warn"         # Default is "ignore"
+
+# Demo notebook: keep code short for workshop attendees rather than fully typed.
+[[overrides]]
+include = ["workshop/wsc26-notebook.ipynb"]
+
+[overrides.rules]
+missing-attribute = "ignore"
+no-matching-overload = "ignore"
