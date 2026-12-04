@@ -37,7 +37,11 @@ def load_solvers() -> dict[str, type[Solver]]:
     solvers = {}
 
     for attr_name in simopt_solvers.__all__:
-        attr = getattr(simopt_solvers, attr_name)
+        # Skip solvers whose optional dependencies (e.g., cvxpy for FCSA) are missing.
+        try:
+            attr = getattr(simopt_solvers, attr_name)
+        except ImportError:
+            continue
         if isinstance(attr, type) and issubclass(attr, Solver) and attr is not Solver:
             solvers[attr.class_name_abbr] = attr
 

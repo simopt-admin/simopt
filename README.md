@@ -101,6 +101,12 @@ The `simoptlib` package is available to download through the Python Packaging In
 python -m pip install simoptlib
 ```
 
+The FCSA solver requires `cvxpy`, which is not installed by default. To use FCSA, install the `fcsa` extra:
+
+```bash
+python -m pip install "simoptlib[fcsa]"
+```
+
 ## Basic Example
 After installing `simoptlib`, the package's main modules can be imported from the Python console (or in code):
 ```

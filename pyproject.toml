@@ -46,7 +46,6 @@ classifiers = [
 dependencies = [
     "boltons>=25.0.0",
     "colorama>=0.4.6",
-    "cvxpy>=1.7.3",
     "fastapi[standard]>=0.128.8",
     "joblib>=1.5.2",
     "matplotlib>=3.10.7",
@@ -66,6 +65,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "cvxpy>=1.7.3",
     "jupytext>=1.18.1",
     "pytest-xdist>=3.8.0",
     "pytest>=9.0.1",
@@ -75,6 +75,7 @@ dev = [
 ]
 docs = ["sphinx>=8.2.3", "sphinx-autoapi>=3.6.1", "sphinx-rtd-theme>=3.0.2"]
 notebooks = ["ipykernel>=7.1.0"]
+fcsa = ["cvxpy>=1.7.3"]
 ext = [
     "simopt-extensions",
 ]
