@@ -31,10 +31,11 @@ from math import ceil, log
 from typing import Annotated, ClassVar, Self
 
 import numpy as np
+import numpy.typing as npt
 import simopt_dsl as dsl
-from numpy.linalg import LinAlgError, inv, norm, pinv
+from numpy.linalg import norm
 from pydantic import Field, model_validator
-from scipy.optimize import NonlinearConstraint, OptimizeResult, minimize
+from scipy.optimize import Bounds, NonlinearConstraint, minimize
 
 from simopt_solvers.base import (
     ConstraintType,
@@ -45,6 +46,10 @@ from simopt_solvers.base import (
     SolverConfig,
     VariableType,
 )
+
+
+class GeometryError(ValueError):
+    """A reliable interpolation model cannot be built from these points."""
 
 
 class ASTRODFConfig(SolverConfig):
@@ -64,7 +69,7 @@ class ASTRODFConfig(SolverConfig):
     gamma_1: Annotated[
         float,
         Field(
-            default=2.5,
+            default=1.5,
             gt=1,
             description="trust-region radius increase rate after successful iteration",
         ),
@@ -92,7 +97,7 @@ class ASTRODFConfig(SolverConfig):
     ps_sufficient_reduction: Annotated[
         float,
         Field(
-            default=0.1,
+            default=0.001,
             ge=0,
             description=(
                 "use pattern search if with sufficient reduction, "
@@ -100,13 +105,10 @@ class ASTRODFConfig(SolverConfig):
             ),
         ),
     ]
-    use_gradients: Annotated[
-        bool,
-        Field(
-            default=True,
-            description="if direct gradient observations are available, use them",
-        ),
-    ]
+    use_gradients: bool = Field(
+        default=False,
+        description="Use observed gradients and BFGS when available; otherwise use interpolation.",
+    )
 
     @model_validator(mode="after")
     def _validate_eta_2_greater_than_eta_1(self) -> Self:
@@ -149,34 +151,19 @@ class ASTRODF(Solver):
         arr[v_no] = 1.0
         return arr
 
-    def get_rotated_basis(self, first_basis: np.ndarray, rotate_index: np.ndarray) -> np.ndarray:
-        """Generate the basis (rotated coordinate).
-
-        The first vector comes from the visited design points (origin basis)
-        """
-        rotate_matrix = np.array(first_basis)
-        rotation = np.zeros((2, 2), dtype=int)
-        rotation[0][1] = -1
-        rotation[1][0] = 1
-
-        # rotate the coordinate basis based on the first basis vector (first_basis)
-        # choose two dimensions which we use for the rotation (0,i)
-
-        for i in range(1, len(rotate_index)):
-            v1 = np.array(
-                [
-                    [first_basis[rotate_index[0]]],
-                    [first_basis[rotate_index[i]]],
-                ]
-            )
-            v2 = np.dot(rotation, v1)
-            rotated_basis = np.copy(first_basis)
-            rotated_basis[rotate_index[0]] = v2[0][0]
-            rotated_basis[rotate_index[i]] = v2[1][0]
-            # stack the rotated vector
-            rotate_matrix = np.vstack((rotate_matrix, rotated_basis))
-
-        return rotate_matrix
+    def get_rotated_basis(self, first_basis: npt.ArrayLike) -> np.ndarray:
+        """Orthonormal rows with the reused-point direction first."""
+        first = np.asarray(first_basis, dtype=float)
+        length = np.linalg.norm(first)
+        if length == 0 or not np.isfinite(length):
+            raise GeometryError("Cannot rotate around a zero/nonfinite direction.")
+        first = first / length
+        pivot = int(np.argmax(np.abs(first)))
+        remaining = np.delete(np.eye(len(first)), pivot, axis=1)
+        q, _ = np.linalg.qr(np.column_stack([first, remaining]))
+        if q[:, 0] @ first < 0:
+            q[:, 0] *= -1
+        return q.T
 
     def evaluate_model(self, x_k: np.ndarray, q: np.ndarray) -> float:
         """Evaluate a local quadratic model using linear interpolation and a diagonal Hessian.
@@ -223,81 +210,54 @@ class ASTRODF(Solver):
 
     def select_interpolation_points(
         self, run_state: _RunState, delta_k: float, f_index: int
-    ) -> tuple[list, list]:
-        """Select interpolation points for the local model.
-
-        Args:
-            run_state (_RunState): State for this solver run.
-            delta_k (float): The current trust-region radius.
-            f_index (int): The index of the farthest design point.
-
-        Returns:
-            tuple[list, list]: A tuple containing:
-                - var_y (list): The interpolation points.
-                - var_z (list): The reused design point.
-        """
-        if run_state.incumbent_x is None:
-            raise ValueError("incumbent_x should be initialized before use")
-
-        # If it is the first iteration or there is no design point we can reuse within
-        # the trust region, use the coordinate basis
-        if (
-            not self.factors["reuse_points"]
-            or (
-                norm(
-                    np.array(run_state.incumbent_x)
-                    - np.array(run_state.visited_pts_list[f_index].x)
-                )
-                == 0
-            )
-            or run_state.iteration_count == 1
+    ) -> tuple[list[list[np.ndarray]], list[list[np.ndarray]]]:
+        center = np.asarray(run_state.incumbent_x, dtype=float)
+        problem = run_state.problem
+        lower, upper = self._bounds(problem)
+        points = self._axis_points(center, delta_k, problem)
+        self._design(points - center, problem.dim)
+        kind = "coordinate"
+        reused = np.asarray(run_state.visited_pts_list[f_index].x, dtype=float)
+        distance = np.linalg.norm(reused - center)
+        can_reuse = (
+            self.factors["reuse_points"]
+            and run_state.iteration_count > 1
+            and np.isfinite(reused).all()
+            and 0 < distance <= delta_k
+            and np.all(reused >= lower)
+            and np.all(reused <= upper)
+        )
+        if can_reuse:
+            try:
+                basis = self.get_rotated_basis((reused - center) / distance)
+                rotated = self._directional_points(center, delta_k, problem, basis, reused)
+                self._design(rotated - center, problem.dim)
+                points, kind = rotated, "rotated"
+            except GeometryError:
+                # Preserve one cached point if replacing an axis point still gives
+                # a full-rank, well-conditioned global-coordinate quadratic.
+                kind = "coordinate_fallback"
+                best, best_condition = None, self._condition_limit
+                for i in range(1, len(points)):
+                    candidate = points.copy()
+                    candidate[i] = reused
+                    try:
+                        _, _, condition = self._design(candidate - center, problem.dim)
+                    except GeometryError:
+                        continue
+                    if condition < best_condition:
+                        best, best_condition = candidate, condition
+                if best is not None:
+                    points = best
+        _, _, condition = self._design(points - center, problem.dim)
+        if np.any(points < lower) or np.any(points > upper):
+            raise GeometryError("Generated an infeasible interpolation point.")
+        if np.any(
+            np.linalg.norm(points - center, axis=1) > delta_k * (1 + 32 * np.finfo(float).eps)
         ):
-            # Construct the interpolation set
-            var_y = self.get_coordinate_basis_interpolation_points(
-                run_state.incumbent_x, delta_k, run_state.problem
-            )
-            var_z = self.get_coordinate_basis_interpolation_points(
-                tuple(np.zeros(run_state.problem.dim)), delta_k, run_state.problem
-            )
-        # Else if we will reuse one design point (k > 1)
-        else:
-            visited_pts_array = np.array(run_state.visited_pts_list[f_index].x)
-            diff_array = visited_pts_array - np.array(run_state.incumbent_x)
-            first_basis = (diff_array) / norm(diff_array)
-            # if first_basis has some non-zero components, use rotated basis for those
-            # dimensions
-            rotate_list = np.nonzero(first_basis)[0]
-            rotate_matrix = self.get_rotated_basis(first_basis, rotate_list)
-
-            # if first_basis has some zero components, use coordinate basis for those
-            # dimensions
-            for i in range(run_state.problem.dim):
-                if first_basis[i] == 0:
-                    coord_vector = self.get_coordinate_vector(run_state.problem.dim, i)
-                    rotate_matrix = np.vstack(
-                        (
-                            rotate_matrix,
-                            coord_vector,
-                        )
-                    )
-
-            # construct the interpolation set
-            var_y = self.get_rotated_basis_interpolation_points(
-                np.array(run_state.incumbent_x),
-                delta_k,
-                run_state.problem,
-                np.array(rotate_matrix),
-                run_state.visited_pts_list[f_index].x,
-            )
-            var_z = self.get_rotated_basis_interpolation_points(
-                np.zeros(run_state.problem.dim),
-                delta_k,
-                run_state.problem,
-                np.array(rotate_matrix),
-                np.array(run_state.visited_pts_list[f_index].x) - np.array(run_state.incumbent_x),
-            )
-
-        return var_y, var_z
+            raise GeometryError("Generated an interpolation point outside the trust region.")
+        self._last_geometry = kind, condition
+        return [[point] for point in points], [[point - center] for point in points]
 
     def perform_adaptive_sampling(
         self,
@@ -331,7 +291,8 @@ class ASTRODF(Solver):
             # Compute variance
             sig2 = solution.objectives_var[0]
             if run_state.delta_power == 0:
-                sig2 = max(sig2, np.trace(solution.objectives_gradients_var))
+                # Stored as (objectives, coordinates), not a covariance matrix.
+                sig2 = max(sig2, np.sum(solution.objectives_gradients_var[0]))
 
             # Compute stopping condition
             kappa: float | None = None
@@ -367,261 +328,93 @@ class ASTRODF(Solver):
             sample_size += 1
 
     def construct_model(
-        self,
-        run_state: _RunState,
-        ctx: Context,
-    ) -> tuple[
-        list[float],
-        list,
-        np.ndarray,
-        np.ndarray,
-        np.ndarray,
-        list[Solution],
-    ]:
-        """Construct the local model for the current iteration.
-
-        Construct the "qualified" local model for each iteration k with the center
-        point x_k reconstruct with new points in a shrunk trust-region if the model
-        fails the criticality condition the criticality condition keeps the model
-        gradient norm and the trust-region size in lock-step
-
-        Args:
-            run_state (_RunState): State for this solver run.
-            ctx (Context): Runtime services for this solver run.
-        """
-        # Make sure we have our global variables initialized
-        if run_state.delta_k is None:
-            raise ValueError("delta_k should be initialized before use")
-        if run_state.incumbent_x is None:
-            raise ValueError("incumbent_x should be initialized before use")
-        if run_state.incumbent_solution is None:
-            raise ValueError("incumbent_solution should be initialized before use")
-
-        interpolation_solns = []
-
-        ## inner loop parameters
-        w = 0.85  # self.factors["w"]
-        mu = 1000  # self.factors["mu"]
-        beta = 10  # self.factors["beta"]
-        # criticality_threshold = 0.1  # self.factors["criticality_threshold"]
-        # skip_criticality = True  # self.factors["skip_criticality"]
-        # Problem and solver factors
-
-        lambda_max = ctx.budget.remaining
-        # lambda_max = budget / (15 * sqrt(problem.dim))
-        pilot_run = ceil(
+        self, run_state: _RunState, ctx: Context
+    ) -> tuple[list, list, np.ndarray, np.ndarray, np.ndarray, list[Solution]]:
+        center = np.asarray(run_state.incumbent_x, dtype=float)
+        radius = run_state.delta_k
+        lower, upper = self._bounds(run_state.problem)
+        eligible = [
+            (i, np.linalg.norm(np.asarray(sol.x) - center))
+            for i, sol in enumerate(run_state.visited_pts_list)
+            if np.all(np.asarray(sol.x) >= lower)
+            and np.all(np.asarray(sol.x) <= upper)
+            and np.linalg.norm(np.asarray(sol.x) - center) <= radius
+        ]
+        if not eligible:
+            run_state.visited_pts_list.append(run_state.incumbent_solution)
+            eligible = [(len(run_state.visited_pts_list) - 1, 0.0)]
+        index = max(eligible, key=lambda item: item[1])[0]
+        points, offsets = self.select_interpolation_points(run_state, radius, index)
+        kind, condition = self._last_geometry
+        stats = self.last_run_diagnostics
+        stats["models"] += 1
+        stats[kind + "_sets"] += 1
+        stats["max_scaled_condition"] = max(stats["max_scaled_condition"], condition)
+        pilot = ceil(
             max(
                 self.factors["lambda_min"] * log(10 + run_state.iteration_count, 10) ** 1.1,
-                min(0.5 * run_state.problem.dim, lambda_max),
+                min(0.5 * run_state.problem.dim, ctx.budget.remaining),
             )
             - 1
         )
-
-        delta = run_state.delta_k
-        model_iterations: int = 0
-        while True:
-            delta_k = delta * w**model_iterations
-            model_iterations += 1
-
-            # Calculate the distance between the center point and other design points
-            distance_array: list[float] = []
-            for point in run_state.visited_pts_list:
-                dist_diff = np.array(point.x) - np.array(run_state.incumbent_x)
-                distance = norm(dist_diff) - delta_k
-                # If the design point is outside the trust region, we will not reuse it
-                # (distance = -big M)
-                dist_to_append = -delta_k * 10000 if distance > 0 else distance
-                distance_array.append(float(dist_to_append))
-
-            # Find the index of visited design points list for reusing points
-            # The reused point will be the farthest point from the center point among
-            # the design points within the trust region
-            f_index = distance_array.index(max(distance_array))
-
-            var_y, var_z = self.select_interpolation_points(run_state, delta_k, f_index)
-
-            # Evaluate the function estimate for the interpolation points
-            fval = []
-            double_dim = 2 * run_state.problem.dim + 1
-            for i in range(double_dim):
-                # If first iteration, reuse the incumbent solution
-                if i == 0:
-                    adapt_soln = run_state.incumbent_solution
-                # If the second iteration and we can reuse points, reuse the farthest
-                # point from the center point
-                elif (
-                    i == 1
-                    and self.factors["reuse_points"]
-                    and norm(
-                        np.array(run_state.incumbent_x)
-                        - np.array(run_state.visited_pts_list[f_index].x)
-                    )
-                    != 0
-                ):
-                    adapt_soln = run_state.visited_pts_list[f_index]
-                # Otherwise, create/initialize a new solution and use that
-                else:
-                    decision_vars = tuple(var_y[i][0])
-                    new_solution = ctx.evaluate(decision_vars, pilot_run)
-                    run_state.visited_pts_list.append(new_solution)
-                    adapt_soln = new_solution
-
-                # Don't perform adaptive sampling on x_0
-                if not (i == 0 and run_state.iteration_count == 0):
-                    self.perform_adaptive_sampling(run_state, ctx, adapt_soln, pilot_run, delta_k)
-
-                # Append the function estimate to the list
-                fval.append(adapt_soln.objectives_mean)
-                interpolation_solns.append(adapt_soln)
-
-            # construct the model and obtain the model coefficients
-            q, grad, hessian = self.get_model_coefficients(var_z, fval, run_state.problem)
-
-            norm_grad = norm(grad)
-            if delta_k <= mu * norm_grad or norm_grad == 0:
-                break
-
-            # If a model gradient norm is zero, there is a possibility that the code
-            # stuck in this while loop
-            # TODO: investigate if this can be implemented instead of checking
-            # norm(grad) == 0
-            # MAX_ITER = 100
-            # if model_iterations > MAX_ITER:
-            #     break
-
-        beta_n_grad = float(beta * norm_grad)
-        run_state.delta_k = min(max(beta_n_grad, delta_k), delta)
-
-        return (
-            fval,
-            var_y,
-            q,
-            grad,
-            hessian,
-            interpolation_solns,
-        )
+        cache = {}
+        if self.factors["reuse_points"]:
+            for sol in run_state.visited_pts_list:
+                key = tuple(sol.x)
+                if key not in cache or sol.n_reps > cache[key].n_reps:
+                    cache[key] = sol
+        solutions, values = [], []
+        for i, point in enumerate(points):
+            key = tuple(float(v) for v in point[0])
+            if i == 0:
+                sol = run_state.incumbent_solution
+            elif key in cache:
+                sol = cache[key]
+                stats["reused_noncenter_points"] += 1
+            else:
+                sol = ctx.evaluate(key, pilot)
+                run_state.visited_pts_list.append(sol)
+            self.perform_adaptive_sampling(run_state, ctx, sol, pilot, radius)
+            solutions.append(sol)
+            values.append(sol.objectives_mean)
+        q, gradient, hessian = self.get_model_coefficients(offsets, values, run_state.problem)
+        return values, points, q, gradient, hessian, solutions
 
     def get_model_coefficients(
-        self, y_var: list, fval: list, problem: dsl.Model
+        self, y_var: npt.ArrayLike, fval: npt.ArrayLike, problem: dsl.Model
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Compute model coefficients using 2d+1 design points and function values.
-
-        This method fits a quadratic model with a diagonal Hessian by evaluating
-        `2 * dim + 1` points centered at the solution.
-
-        Args:
-            y_var (list): List of sampled decision vectors (design points).
-            fval (list): Corresponding function values for each design point.
-            problem (dsl.Model): Problem instance providing dimension and structure.
-
-        Returns:
-            tuple[np.ndarray, np.ndarray, np.ndarray]: A tuple containing:
-                - q (np.ndarray): Coefficients of the fitted local quadratic model.
-                - y_mean (np.ndarray): Mean of the y_var design points.
-                - fval_mean (np.ndarray): Mean of the function values.
-        """
-        num_design_points = 2 * problem.dim + 1
-
-        # Construct the matrix with ones, linear terms, and squared terms
-        m_var = np.array(
-            [
-                np.hstack(([1], np.ravel(y_var[i]), np.ravel(y_var[i]) ** 2))
-                for i in range(num_design_points)
-            ]
-        )
-
-        # Compute the inverse or pseudoinverse of the matrix
-        try:
-            matrix_inverse = inv(m_var)
-        except LinAlgError:
-            matrix_inverse = pinv(m_var)
-
-        inverse_mult = np.matmul(matrix_inverse, fval)
-
-        # Extract gradient and Hessian from the result
-        decision_var_idx = problem.dim + 1
-        grad = inverse_mult[1:decision_var_idx].reshape(problem.dim)
-        hessian = inverse_mult[decision_var_idx:num_design_points].reshape(problem.dim)
-
-        return inverse_mult, grad, hessian
+        matrix, scale, _ = self._design(y_var, problem.dim)
+        values = np.asarray(fval, dtype=float).reshape(-1)
+        if not np.isfinite(values).all():
+            raise GeometryError("Interpolation observations must be finite.")
+        # Subtract the intercept before solving to reduce cancellation.
+        coefficients = np.linalg.solve(matrix, values - values[0])
+        coefficients[0] += values[0]
+        coefficients[1 : problem.dim + 1] /= scale
+        coefficients[problem.dim + 1 :] /= scale
+        coefficients[problem.dim + 1 :] /= scale
+        if not np.isfinite(coefficients).all():
+            raise GeometryError("Model coefficients exceed floating-point range.")
+        gradient = coefficients[1 : problem.dim + 1].copy()
+        hessian = 2 * coefficients[problem.dim + 1 :]
+        return coefficients, gradient, hessian
 
     def get_coordinate_basis_interpolation_points(
-        self, x_k: tuple[int | float, ...], delta: float, problem: dsl.Model
-    ) -> list[list[list[int | float]]]:
-        """Compute the interpolation points (2d+1) using the coordinate basis."""
-        y_var = [[list(x_k)]]
-        is_block_constraint = sum(x_k) != 0
-        num_decision_vars = problem.dim
-
-        lower_bounds = problem.lower_bounds()
-        upper_bounds = problem.upper_bounds()
-
-        for var_idx in range(num_decision_vars):
-            coord_vector = self.get_coordinate_vector(num_decision_vars, var_idx)
-            coord_diff = delta * coord_vector
-
-            minus: list[float] = [x - d for x, d in zip(x_k, coord_diff, strict=False)]
-            plus: list[float] = [x + d for x, d in zip(x_k, coord_diff, strict=False)]
-
-            if is_block_constraint:
-                minus = [
-                    clamp_with_epsilon(val, lower_bounds[j], upper_bounds[j])
-                    for j, val in enumerate(minus)
-                ]
-                plus = [
-                    clamp_with_epsilon(val, lower_bounds[j], upper_bounds[j])
-                    for j, val in enumerate(plus)
-                ]
-
-            y_var.append([plus])
-            y_var.append([minus])
-
-        return y_var
+        self, x_k: npt.ArrayLike, delta: float, problem: dsl.Model
+    ) -> list[list[np.ndarray]]:
+        return [[point] for point in self._axis_points(x_k, delta, problem)]
 
     def get_rotated_basis_interpolation_points(
         self,
-        x_k: np.ndarray,
+        x_k: npt.ArrayLike,
         delta: float,
         problem: dsl.Model,
         rotate_matrix: np.ndarray,
-        reused_x: np.ndarray,
+        reused_x: npt.ArrayLike,
     ) -> list[list[np.ndarray]]:
-        """Compute the interpolation points (2d+1) using the rotated coordinate basis.
-
-        One design point is reused, which is the farthest point from the center point.
-        """
-        y_var = [[x_k]]
-        is_block_constraint = np.sum(x_k) != 0
-        num_decision_vars = problem.dim
-
-        lower_bounds = np.array(problem.lower_bounds())
-        upper_bounds = np.array(problem.upper_bounds())
-
-        for i in range(num_decision_vars):
-            rotate_matrix_delta: np.ndarray = delta * rotate_matrix[i]
-
-            plus = reused_x if i == 0 else x_k + rotate_matrix_delta
-
-            minus = x_k - rotate_matrix_delta
-
-            if is_block_constraint:
-                minus = np.array(
-                    [
-                        clamp_with_epsilon(val, lower_bounds[j], upper_bounds[j])
-                        for j, val in enumerate(minus)
-                    ]
-                )
-                plus = np.array(
-                    [
-                        clamp_with_epsilon(val, lower_bounds[j], upper_bounds[j])
-                        for j, val in enumerate(plus)
-                    ]
-                )
-
-            y_var.append([plus])
-            y_var.append([minus])
-
-        return y_var
+        points = self._directional_points(x_k, delta, problem, rotate_matrix, reused_x)
+        self._design(points - np.asarray(x_k), problem.dim)
+        return [[point] for point in points]
 
     def update_hessian(
         self, run_state: _RunState, candidate_solution: Solution, grad: np.ndarray, s: np.ndarray
@@ -677,7 +470,7 @@ class ASTRODF(Solver):
         """Run one iteration of ASTRO-DF using the state for this solver run."""
         pilot_run = self._sample_incumbent(run_state, ctx)
         fval, y_var, q, grad, hessian, interpolation_solns = self._build_model(run_state, ctx)
-        candidate_x, grad = self._solve_subproblem(run_state, fval, grad, hessian)
+        candidate_x, grad = self._solve_subproblem(run_state, grad, hessian)
         candidate_solution = self._evaluate_candidate(run_state, ctx, candidate_x, pilot_run)
         candidate_x, candidate_solution, fval_tilde = self._select_candidate(
             run_state, candidate_x, candidate_solution, fval, y_var, interpolation_solns
@@ -748,75 +541,49 @@ class ASTRODF(Solver):
         return fval, y_var, q, grad, hessian, interpolation_solns
 
     def _solve_subproblem(
-        self, run_state: _RunState, fval: list | np.ndarray, grad: np.ndarray, hessian: np.ndarray
+        self, run_state: _RunState, grad: npt.ArrayLike, hessian: npt.ArrayLike
     ) -> tuple[tuple[float, ...], np.ndarray]:
-        # solve the local model (subproblem)
+        center = np.asarray(run_state.incumbent_x, dtype=float)
+        grad = np.asarray(grad, dtype=float).ravel()
+        hessian = np.asarray(hessian, dtype=float)
+        if not run_state.enable_gradient:
+            hessian = hessian.ravel()
+        radius = run_state.delta_k
         if self.factors["easy_solve"]:
-            # Cauchy reduction
-            # TODO: why do we need this? Check model reduction calculation too.
-            # logging.debug(
-            #     "np.dot(np.multiply(grad, Hessian), grad) "
-            #     + str(np.dot(np.multiply(grad, hessian), grad))
-            # )
-            # logging.debug(
-            #     "np.dot(np.dot(grad, hessian), grad) "
-            #     + str(np.dot(np.dot(grad, hessian), grad))
-            # )
-            dot_a = np.dot(grad, hessian) if run_state.enable_gradient else grad * hessian
-
-            check_positive_definite: float = np.dot(dot_a, grad)
-
-            if check_positive_definite <= 0:
-                tau = 1.0
+            length = np.linalg.norm(grad)
+            if length == 0:
+                step = np.zeros_like(grad)
             else:
-                norm_ratio = norm(grad) ** 3 / (run_state.delta_k * check_positive_definite)
-                tau = min(1.0, float(norm_ratio))
-
-            grad: np.ndarray = np.reshape(grad, (1, run_state.problem.dim))[0]
-            grad_norm = norm(grad)
-            # Make sure we don't divide by 0
-            if grad_norm == 0:
-                candidate_x = run_state.incumbent_x
-            else:
-                product = tau * run_state.delta_k * grad
-                adjustment = product / float(grad_norm)
-                candidate_x = run_state.incumbent_x - adjustment
-            # if norm(incumbent_x - candidate_x) > 0:
-            #     logging.debug("incumbent_x " + str(incumbent_x))
-            #     logging.debug("candidate_x " + str(candidate_x))
-
+                curvature = grad @ (hessian @ grad if run_state.enable_gradient else hessian * grad)
+                step_scale = radius / length
+                if curvature > 0:
+                    step_scale = min(step_scale, (grad @ grad) / curvature)
+                step = -step_scale * grad
         else:
-            # Search engine - solve subproblem
-            def subproblem(s: np.ndarray) -> float:
-                s_grad_dot: np.ndarray = np.dot(s, grad)
-                s_hessian_dot: np.ndarray = np.dot(np.multiply(s, hessian), s)
-                result = fval[0] + s_grad_dot + s_hessian_dot
-                return float(result[0])
+            lower, upper = self._bounds(run_state.problem)
+            constraint = NonlinearConstraint(
+                lambda s: s @ s,
+                0.0,
+                radius**2,
+                jac=lambda s: 2 * s,
+                hess=lambda s, v: 2 * v[0] * np.eye(len(s)),
+            )
 
-            def con_f(s: np.ndarray) -> float:
-                return float(norm(s))
+            def hessian_product(s: np.ndarray) -> np.ndarray:
+                return hessian @ s if run_state.enable_gradient else hessian * s
 
-            nlc = NonlinearConstraint(con_f, 0, run_state.delta_k)
-            solve_subproblem: OptimizeResult = minimize(  # pyrefly: ignore
-                subproblem,
-                np.zeros(run_state.problem.dim),
+            result = minimize(
+                lambda s: grad @ s + 0.5 * (s @ hessian_product(s)),
+                np.zeros_like(grad),
+                jac=lambda s: grad + hessian_product(s),
+                hess=lambda _s: hessian if run_state.enable_gradient else np.diag(hessian),
                 method="trust-constr",
-                constraints=nlc,
+                bounds=Bounds(lower - center, upper - center),
+                constraints=constraint,
             )
-            candidate_x = run_state.incumbent_x + solve_subproblem.x
-
-        # logging.debug("problem.lower_bounds() "+str(problem.lower_bounds()))
-        # handle the box constraints
-        candidate_x = tuple(
-            clamp_with_epsilon(
-                float(candidate_x[i]),
-                run_state.problem.lower_bounds()[i],
-                run_state.problem.upper_bounds()[i],
-            )
-            for i in range(run_state.problem.dim)
-        )
-
-        return candidate_x, grad
+            step = result.x
+        candidate = self._project(center + step, center, radius, run_state.problem)
+        return tuple(float(v) for v in candidate), grad
 
     def _evaluate_candidate(
         self, run_state: _RunState, ctx: Context, candidate_x: tuple[float, ...], pilot_run: int
@@ -951,6 +718,7 @@ class ASTRODF(Solver):
 
     def _initialize_solving(self, problem: dsl.Model, ctx: Context) -> _RunState:
         """Setup the solver for the first iteration."""
+        self._bounds(problem)
         # Designate random number generator for random sampling
         rng = ctx.rng(1)
 
@@ -991,7 +759,7 @@ class ASTRODF(Solver):
         delta_power = (0 if enable_gradient else 2) if self.factors["crn_across_solns"] else 4
 
         # Reset iteration count and data storage
-        return _RunState(
+        state = _RunState(
             problem=problem,
             delta_k=delta_k,
             delta_max=delta_max,
@@ -1001,12 +769,151 @@ class ASTRODF(Solver):
             enable_gradient=enable_gradient,
             delta_power=delta_power,
         )
+        self.last_run_diagnostics = {
+            "models": 0,
+            "coordinate_sets": 0,
+            "rotated_sets": 0,
+            "coordinate_fallback_sets": 0,
+            "reused_noncenter_points": 0,
+            "max_scaled_condition": 0.0,
+        }
+        return state
 
     def solve(self, problem: dsl.Model, ctx: Context) -> None:
         run_state = self._initialize_solving(problem, ctx)
 
         while ctx.budget.remaining > 0:
             self.iterate(run_state, ctx)
+
+    # Dimensionless interpolation conditioning safeguard.
+    _condition_limit: ClassVar[float] = 1e8
+
+    @staticmethod
+    def _bounds(problem: dsl.Model) -> tuple[np.ndarray, np.ndarray]:
+        lower = np.asarray(problem.lower_bounds(), dtype=float)
+        upper = np.asarray(problem.upper_bounds(), dtype=float)
+        if np.isnan(lower).any() or np.isnan(upper).any() or np.any(lower >= upper):
+            raise GeometryError(
+                "Each decision coordinate needs a nonempty interval; "
+                "eliminate fixed variables first."
+            )
+        return lower, upper
+
+    @classmethod
+    def _project(
+        cls, point: npt.ArrayLike, center: npt.ArrayLike, radius: float, problem: dsl.Model
+    ) -> np.ndarray:
+        """Project into the ball/box without an absolute inward epsilon.
+
+        The center is feasible, so box projection cannot increase distance from
+        it. At a reached endpoint, one representable step toward the center
+        avoids introducing a new exact-boundary point when the center is interior.
+        """
+        lower, upper = cls._bounds(problem)
+        center = np.asarray(center, dtype=float)
+        point = np.asarray(point, dtype=float)
+        if not np.isfinite(center).all() or np.any(center < lower) or np.any(center > upper):
+            raise GeometryError("The trust-region center must satisfy the problem's box bounds.")
+        if not np.isfinite(point).all() or not np.isfinite(radius) or radius <= 0:
+            raise GeometryError("A finite candidate and a positive finite radius are required.")
+        step = point - center
+        length = np.linalg.norm(step)
+        if length > radius:
+            point = center + step * ((radius / length) * (1 - 8 * np.finfo(float).eps))
+        point = np.clip(point, lower, upper)
+        at_lower = (point == lower) & (center > lower)
+        at_upper = (point == upper) & (center < upper)
+        point[at_lower] = np.nextafter(lower[at_lower], center[at_lower])
+        point[at_upper] = np.nextafter(upper[at_upper], center[at_upper])
+        # Account for rounding in center + step, without expanding the radius.
+        length = np.linalg.norm(point - center)
+        if length > radius:
+            point = np.clip(
+                center + (point - center) * ((radius / length) * (1 - 8 * np.finfo(float).eps)),
+                lower,
+                upper,
+            )
+        # When |center| is large relative to radius, adding a rescaled step can
+        # round back to exactly the same out-of-ball coordinate. Move by actual
+        # representable values toward the center instead of relaxing the radius.
+        for _ in range(4):
+            if np.linalg.norm(point - center) <= radius:
+                break
+            point = np.nextafter(point, center)
+        if np.linalg.norm(point - center) > radius:
+            raise GeometryError("Cannot represent a projected point inside the trust region.")
+        return point
+
+    @staticmethod
+    def _two_offsets(positive: float, negative: float) -> tuple[float, float]:
+        """Two separated offsets; use one-sided interpolation near a boundary."""
+        reach = max(positive, negative)
+        if reach <= 0 or not np.isfinite(reach):
+            raise GeometryError("No feasible displacement along this direction.")
+        if min(positive, negative) >= 0.25 * reach:
+            return positive, -negative
+        extent = positive if positive >= negative else -negative
+        return extent, 0.5 * extent
+
+    def _axis_points(self, center: npt.ArrayLike, radius: float, problem: dsl.Model) -> np.ndarray:
+        lower, upper = self._bounds(problem)
+        center = np.asarray(center, dtype=float)
+        points = [center.copy()]
+        for i in range(problem.dim):
+            positive = min(radius, upper[i] - center[i])
+            negative = min(radius, center[i] - lower[i])
+            for offset in self._two_offsets(positive, negative):
+                point = center.copy()
+                point[i] += offset
+                points.append(self._project(point, center, radius, problem))
+        return np.asarray(points)
+
+    def _directional_points(
+        self,
+        center: npt.ArrayLike,
+        radius: float,
+        problem: dsl.Model,
+        basis: np.ndarray,
+        reused: npt.ArrayLike,
+    ) -> np.ndarray:
+        lower, upper = self._bounds(problem)
+        center = np.asarray(center, dtype=float)
+        points = [center.copy()]
+        for i, direction in enumerate(basis):
+            positive = negative = radius
+            for j, component in enumerate(direction):
+                if component > 0:
+                    positive = min(positive, (upper[j] - center[j]) / component)
+                    negative = min(negative, (center[j] - lower[j]) / component)
+                elif component < 0:
+                    positive = min(positive, (lower[j] - center[j]) / component)
+                    negative = min(negative, (center[j] - upper[j]) / component)
+            pair = [
+                self._project(center + offset * direction, center, radius, problem)
+                for offset in self._two_offsets(positive, negative)
+            ]
+            if i == 0:
+                # The first point's cached observations must match its coordinate.
+                other = max(pair, key=lambda point: np.linalg.norm(point - reused))
+                pair = [np.asarray(reused, dtype=float).copy(), other]
+            points.extend(pair)
+        return np.asarray(points)
+
+    @classmethod
+    def _design(cls, offsets: npt.ArrayLike, dim: int) -> tuple[np.ndarray, np.ndarray, float]:
+        """Scale coordinates before checking rank/conditioning and solving."""
+        offsets = np.asarray(offsets, dtype=float).reshape(-1, dim)
+        if offsets.shape != (2 * dim + 1, dim) or not np.isfinite(offsets).all():
+            raise GeometryError("Expected 2*d+1 finite interpolation displacements.")
+        scale = np.max(np.abs(offsets), axis=0)
+        if np.any(scale == 0):
+            raise GeometryError("Interpolation points do not span all decision coordinates.")
+        z = offsets / scale
+        matrix = np.column_stack([np.ones(len(z)), z, z * z])
+        singular = np.linalg.svd(matrix, compute_uv=False)
+        if singular[-1] <= singular[0] / cls._condition_limit:
+            raise GeometryError("Interpolation matrix is singular or numerically unstable.")
+        return matrix, scale, float(singular[0] / singular[-1])
 
 
 def clamp_with_epsilon(
