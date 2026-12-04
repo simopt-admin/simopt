@@ -46,7 +46,10 @@ classifiers = [
 dependencies = [
     "boltons>=25.0.0",
     "colorama>=0.4.6",
-    "fastapi[standard]>=0.128.8",
+    # <0.142: FastAPI's built-in telemetry (added in 0.142) calls
+    # opentelemetry's get_logger() positionally, which breaks with
+    # opentelemetry-api>=1.46 and makes every request return 500.
+    "fastapi[standard]>=0.128.8,<0.142",
     "joblib>=1.5.2",
     "matplotlib>=3.10.7",
     "mrg32k3a[rust]>=2.0.0",
