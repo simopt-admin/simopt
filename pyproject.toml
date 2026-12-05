@@ -52,7 +52,13 @@ dependencies = [
     "fastapi[standard]>=0.128.8,<0.142",
     "joblib>=1.5.2",
     "matplotlib>=3.10.7",
-    "mrg32k3a[rust]>=2.0.0",
+    # mrg32k3a-core (the [rust] extra) ships no win_arm64 wheels, so installing
+    # it there would require a Rust toolchain to build from source. The Rust
+    # backend is opt-in anyway (MRG32K3A_BACKEND=rust); the default pure-Python
+    # backend works everywhere, so skip the extra on Windows ARM64 only.
+    # platform_machine is "ARM64" on Windows, "arm64" on macOS, "aarch64" on Linux.
+    "mrg32k3a[rust]>=2.0.0; sys_platform != 'win32' or platform_machine != 'ARM64'",
+    "mrg32k3a>=2.0.0; sys_platform == 'win32' and platform_machine == 'ARM64'",
     "numpy>=2.3.4,<2.4",
     "pandas>=2.3.3",
     "pandera[pandas]>=0.27.0",
