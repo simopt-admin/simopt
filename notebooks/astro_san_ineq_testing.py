@@ -212,11 +212,11 @@ def make_san_problem_factors(
     budget=1000,
     x0_value=8.0,
     cost_multiplier=1.25,
+    reference_x0=8.0,
 ):
     """Build matching SAN model/problem factors for a network."""
 
     n_arcs = len(arcs)
-
     arc_costs = tuple(float(c) for c in arc_costs)
 
     if len(arc_costs) != n_arcs:
@@ -225,27 +225,27 @@ def make_san_problem_factors(
             f"{n_arcs} arcs but {len(arc_costs)} costs."
         )
 
-    # Model must start with an arc_means vector of correct dimension.
     arc_means = (1.0,) * n_arcs
 
-    # Solver starting point.
-    initial_solution = (x0_value,) * n_arcs
+    # Allow either uniform or heterogeneous starting points.
+    if np.isscalar(x0_value):
+        initial_solution = (float(x0_value),) * n_arcs
+    else:
+        initial_solution = tuple(float(x) for x in x0_value)
 
-    # Cost at x0:
-    #
-    #     sum_i c_i / x_i
-    #
-    initial_cost = sum(
-        c / x0_value
+    if len(initial_solution) != n_arcs:
+        raise ValueError("Incorrect initial solution dimension.")
+
+    if any(x <= 0 for x in initial_solution):
+        raise ValueError("Initial arc means must be positive.")
+
+    # Fixed constraint budget, independent of starting point.
+    reference_cost = sum(
+        c / reference_x0
         for c in arc_costs
     )
 
-    # Makes all five starting points comparably infeasible.
-    #
-    # At x0:
-    #     sum(c_i / x_i) < total_cost
-    #
-    total_cost = cost_multiplier * initial_cost
+    total_cost = cost_multiplier * reference_cost
 
     return {
         "budget": budget,
@@ -460,6 +460,33 @@ _print_path(
         save_as_pickle=True,
     )
 )
+
+print("Plotting complete!")
+
+
+# %%
+# plot terminal objective for each problem 
+def _print_path(plot_path: list[Path]) -> None:
+    print(f"Plot saved to {plot_path!s}")
+
+
+n_problems = len(mymetaexperiment.experiments[0])
+
+for problem_idx in range(n_problems):
+    experiments = [
+        solver_experiments[problem_idx]
+        for solver_experiments in mymetaexperiment.experiments
+    ]
+
+    _print_path(
+        plot_terminal_progress(
+            experiments=experiments,
+            plot_type=PlotType.VIOLIN,
+            normalize=False,
+            all_in_one=True,
+            save_as_pickle=True,
+        )
+    )
 
 print("Plotting complete!")
 

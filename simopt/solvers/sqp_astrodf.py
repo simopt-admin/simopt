@@ -403,6 +403,13 @@ class SQPASTRODFConfig(SolverConfig):
             description="scale factor that constrols how quickly we increase our adatpive samples. Larger = slower",
         ),
     ]
+    adaptive_barrier: Annotated[
+        bool,
+        Field(
+            default=True,
+            description="adaptively update the barrier parameter?",
+        ),
+    ]
     
 
     @model_validator(mode="after")
@@ -2327,12 +2334,15 @@ class SQPASTRODF(Solver):
             self.delta_k = min(self.gamma_2 * self.delta_k, self.delta_max)
         
         #update theta (only used for inequaltiy constrained problem)
-        #force theta decrease for now
-        #self.theta = self.theta_decrease*self.theta
-
-        # have theta decrease with delta
-        if self.delta_k < self.theta:
-            self.theta = self.delta_k
+        if self.adaptive_barrier: 
+            # have theta decrease with delta
+            if self.delta_k < self.theta:
+                 self.theta = self.delta_k
+        else:
+            #force theta decrease at every iteration
+            self.theta = self.theta_decrease*self.theta
+            
+     
         #print("successful:", successful)
         
         # TODO: unified TR management
@@ -2367,6 +2377,7 @@ class SQPASTRODF(Solver):
         self.theta_decrease : float = self.factors["theta_decrease"]
         self.ps_sufficient_reduction: float = self.factors["ps_sufficient_reduction"]
         self.dogleg: bool = self.factors["dogleg"]
+        self.adaptive_barrier: bool = self.factors["adaptive_barrier"]
         self.kappa_scale: float = self.factors["kappa_scale"]
         if self.factors["delta_0"] is not None:
             self.delta_k : float = self.factors["delta_0"]

@@ -1891,11 +1891,11 @@ class CASTRODF(Solver):
         
         #update theta (only used for inequaltiy constrained problem)
         #force theta decrease for now
-        #self.theta = self.theta_decrease*self.theta
+        self.theta = self.theta_decrease*self.theta
 
-        # have theta decrease with delta
-        if self.delta_k < self.theta:
-            self.theta = self.delta_k
+        # # have theta decrease with delta
+        # if self.delta_k < self.theta:
+        #     self.theta = self.delta_k
         #print("successful:", successful)
         
         # TODO: unified TR management
@@ -1927,7 +1927,7 @@ class CASTRODF(Solver):
         self.dogleg: bool = self.factors["dogleg"]
         self.easy_solve_normal: bool = self.factors["easy_solve_normal"]
         self.easy_solve_tangent: bool = self.factors["easy_solve_tangent"]
-        self.kappa_scale: float = 100.0 #hardcoded for release
+        self.kappa_scale: float = 10000.0 #hardcoded for release
         if self.factors["delta_0"] is not None:
             self.delta_k : float = self.factors["delta_0"]
         if self.factors["delta_max"] is not None:
