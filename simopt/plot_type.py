@@ -22,6 +22,7 @@ class PlotType(Enum):
     BOX = "box"
     VIOLIN = "violin"
     TERMINAL_SCATTER = "terminal_scatter"
+    SOLUTION_DISPERSION = "solution_dispersion"
     FEASIBILITY_SCATTER = "feasibility_scatter"
     FEASIBILITY_VIOLIN = "feasibility_violin"
     ALL_FEASIBILITY_PROGRESS = "all_feasibility_progress"

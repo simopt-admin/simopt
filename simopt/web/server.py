@@ -40,6 +40,7 @@ from simopt.plot_type import PlotType
 from simopt.web.plots import (
     PlotAreaScatterplotsConfig,
     PlotProgressCurvesConfig,
+    PlotSolutionDispersionConfig,
     PlotSolvabilityCDFConfig,
     PlotSolvabilityProfilesConfig,
     PlotTerminalProgressCurvesConfig,
@@ -363,6 +364,8 @@ def get_plot_params(plot_name: str):
         return {"parameters": extract_params_from_config(PlotSolvabilityCDFConfig)}
     if name == "TERMINAL_SCATTER":
         return {"parameters": extract_params_from_config(PlotTerminalScatterplotsConfig)}
+    if name == "SOLUTION_DISPERSION":
+        return {"parameters": extract_params_from_config(PlotSolutionDispersionConfig)}
     return {"parameters": []}
 
 
@@ -513,6 +516,7 @@ def generate_plots(
     from simopt.analysis.diff import DiffSolvability
     from simopt.analysis.feasibility_progress import FeasibilityProgress
     from simopt.analysis.progress_curve import ProgressCurve
+    from simopt.analysis.solution_dispersion import SolutionDispersion
     from simopt.analysis.solvability_cdf import SolvabilityCdf
     from simopt.analysis.solvability_profile import SolvabilityProfile
     from simopt.analysis.terminal_feasibility import TerminalFeasibility
@@ -566,6 +570,7 @@ def generate_plots(
             "FEASIBILITY_VIOLIN",
             "DETERMINISTIC_FEASIBILITY_PROGRESS",
             "DETERMINISTIC_FEASIBILITY_SCATTER",
+            "SOLUTION_DISPERSION",
         }
         if not per_problem and len(problem_exp_indices) < 2:
             print(f"Warning: {plot_type_name} requires multiple problems. Skipping.")
@@ -672,6 +677,21 @@ def generate_plots(
                     )
                 elif plot_type_name == "TERMINAL_SCATTER":
                     config = TerminalScatter(normalize=normalize)
+                elif plot_type_name == "SOLUTION_DISPERSION":
+                    # ci_options stays at its None default: the plot draws
+                    # no intervals, so none are computed.
+                    # Validate through the pydantic config model: the
+                    # web form sends scale as free text, so a mistyped
+                    # value must fail here with a clear validation
+                    # error, and a cleared field (null/blank) must
+                    # fall back to the default, instead of either
+                    # reaching analyze and failing obscurely.
+                    config = SolutionDispersion(
+                        scale=PlotSolutionDispersionConfig(
+                            scale=plot_params.get("scale", "x0_xstar")
+                        ).scale,
+                        crn_options=crn_options,
+                    )
                 elif plot_type_name in {
                     "CDF_SOLVABILITY",
                     "QUANTILE_SOLVABILITY",
@@ -701,6 +721,8 @@ def generate_plots(
                     actual_prob_idx = needed_problem_indices[exp_prob_idx]
                     if plot_type_name == "SOLVE_TIME_CDF":
                         filename = f"solvability_cdf_problem_{actual_prob_idx + 1}.png"
+                    elif plot_type_name == "SOLUTION_DISPERSION":
+                        filename = f"solution_dispersion_problem_{actual_prob_idx + 1}.png"
                     else:
                         filename = f"{plot_type_name.lower()}_progress_curves_problem_{actual_prob_idx + 1}.png"
                 elif plot_type_name in {"AREA", "AREA_MEAN", "AREA_STD_DEV"}:
