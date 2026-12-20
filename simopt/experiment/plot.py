@@ -16,6 +16,7 @@ from simopt.analysis.deterministic_terminal_feasibility import DeterministicTerm
 from simopt.analysis.diff import DiffSolvability
 from simopt.analysis.feasibility_progress import FeasibilityProgress
 from simopt.analysis.progress_curve import ProgressCurve
+from simopt.analysis.solution_dispersion import SolutionDispersion
 from simopt.analysis.solvability_cdf import SolvabilityCdf
 from simopt.analysis.solvability_profile import SolvabilityProfile
 from simopt.analysis.terminal_feasibility import TerminalFeasibility
@@ -35,6 +36,7 @@ PlotConfiguration = (
     | DiffSolvability
     | FeasibilityProgress
     | ProgressCurve
+    | SolutionDispersion
     | SolvabilityCdf
     | SolvabilityProfile
     | TerminalFeasibility
