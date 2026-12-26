@@ -19,6 +19,7 @@ Models & Problems
    models/mm1queue
    models/network
    models/paramesti
+   models/portfolio
    models/rmitd
    models/san
    models/sscont

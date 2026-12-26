@@ -114,8 +114,10 @@ def create_test(
             [np.array(list(reps)) for _, reps in g.groupby("step")["stochastic_constraints"]]
             for _, g in full_df.sort_values(["mrep", "step", "rep"]).groupby("mrep")
         ]
+        # The mean of length-1 arrays is a scalar, so restore one entry per constraint.
         all_est_lhs = [
-            g["stochastic_constraints"].tolist() for _, g in est_df.groupby(level="mrep")
+            [np.atleast_1d(lhs) for lhs in g["stochastic_constraints"]]
+            for _, g in est_df.groupby(level="mrep")
         ]
 
     results_dict = {
